@@ -128,7 +128,7 @@ All settings are environment variables under the `ALERT_EXPLAINER_` prefix.
 | `PAGERDUTY_ROUTING_KEY` | *(empty)* | Events API v2 integration key. Resolved alerts resolve the incident (same `dedup_key`). |
 | `OPSGENIE_API_KEY` / `OPSGENIE_API_URL` | *(empty)* / US endpoint | Alert API key; use `https://api.eu.opsgenie.com/v2/alerts` for EU. Resolved alerts close by alias. |
 | `DELIVERY_MAX_ATTEMPTS` | `3` | Attempts per sink for connect errors, 429 and 5xx. |
-| `DEAD_LETTER_PATH` | *(empty)* | JSONL file for alerts that could not be delivered. |
+| `DEAD_LETTER_PATH` | *(empty)* | JSONL file for alerts that could not be delivered. Re-send them with `alert-explainer replay FILE` (`--sink` to reroute, `--dry-run` to inspect, `--in-place` to consume the file while the service keeps running). |
 | `BREAKER_FAILURE_THRESHOLD` | `5` | Consecutive LLM failures before the breaker opens. |
 | `BREAKER_RESET_SECONDS` | `30` | How long the breaker stays open before retry-eligible. |
 | `ENRICH_TIMEOUT_SECONDS` | `20` | Per-call timeout on the LLM. |

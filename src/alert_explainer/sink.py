@@ -347,8 +347,13 @@ async def deliver_with_retry(
     max_attempts: int,
     base_delay: float = 0.5,
     sleep=asyncio.sleep,
+    dead_letter_path: str | None = None,
 ) -> bool:
-    """Deliver to one sink. Returns True on success; never raises."""
+    """Deliver to one sink. Returns True on success; never raises.
+
+    A final failure is appended to ``dead_letter_path`` (default: the configured
+    ``DEAD_LETTER_PATH``; ``""`` disables it, which ``replay`` relies on).
+    """
     error = "unknown"
     for attempt in range(1, max_attempts + 1):
         try:
@@ -372,7 +377,12 @@ async def deliver_with_retry(
         error=error,
         alertname=enriched.alert.alertname,
     )
-    _dead_letter(enriched, sink.name, error, settings.dead_letter_path)
+    _dead_letter(
+        enriched,
+        sink.name,
+        error,
+        settings.dead_letter_path if dead_letter_path is None else dead_letter_path,
+    )
     return False
 
 

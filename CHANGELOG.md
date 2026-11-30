@@ -4,6 +4,14 @@ All notable changes to alert-explainer are documented in this file. Format follo
 
 ## [Unreleased]
 
+### Added
+- `alert-explainer replay FILE` re-delivers the dead-letter file once a sink is healthy again.
+  Each record goes back to the sink it failed on, or to `--sink`. Nothing is dropped: records
+  that fail again, name an unconfigured sink, or can't be parsed are written to
+  `FILE.remaining`. `--in-place` moves the file aside atomically first, so a running service
+  can keep dead-lettering while the replay runs. `--dry-run` counts records per sink. Running
+  `alert-explainer` with no arguments still starts the service.
+
 ### Security
 - Slack messages now escape `&`, `<` and `>` in alert labels, annotations and the model's
   reply. Anyone who could emit an alert could previously page a whole channel with
