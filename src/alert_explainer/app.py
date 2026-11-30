@@ -34,17 +34,26 @@ def _expected_signature(secret: str, body: bytes) -> str:
     return "sha256=" + hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
 
 
+def _consttime_eq(presented: str, expected: str) -> bool:
+    # Compare bytes, not str: `hmac.compare_digest` raises TypeError on non-ASCII
+    # str input, and Starlette decodes headers as latin-1, so one stray byte in
+    # an Authorization header turned a 401 into a 500.
+    return hmac.compare_digest(
+        presented.encode("utf-8", "surrogateescape"), expected.encode("utf-8", "surrogateescape")
+    )
+
+
 def _bearer_ok(request: Request, token: str) -> bool:
     header = request.headers.get("authorization", "")
     scheme, _, presented = header.partition(" ")
     if scheme.lower() != "bearer":
         return False
-    return hmac.compare_digest(presented, token)
+    return _consttime_eq(presented, token)
 
 
 def _signature_ok(request: Request, secret: str, body: bytes) -> bool:
     provided = request.headers.get(SIGNATURE_HEADER, "")
-    return hmac.compare_digest(provided, _expected_signature(secret, body))
+    return _consttime_eq(provided, _expected_signature(secret, body))
 
 
 def _authenticate(request: Request, body: bytes) -> None:
@@ -96,7 +105,7 @@ app = FastAPI(title="alert-explainer", version=__version__, lifespan=lifespan)
 
 
 @app.post("/webhook", status_code=status.HTTP_202_ACCEPTED)
-async def receive_alertmanager(request: Request) -> dict[str, Any]:
+async def receive_alertmanager(request: Request, response: Response) -> dict[str, Any]:
     """Alertmanager webhook entry point. Buffers alerts onto the priority queue and returns
     immediately so Alertmanager's own retries do not stack up behind LLM latency.
 
@@ -149,9 +158,8 @@ async def receive_alertmanager(request: Request) -> dict[str, Any]:
 
     accepted = dropped = duplicates = 0
     for alert in payload.alerts:
-        if not recent_alerts.add_if_absent(
-            f"{alert.dedup_key}:{alert.status}:{alert.startsAt}", True
-        ):
+        seen_key = f"{alert.dedup_key}:{alert.status}:{alert.startsAt}"
+        if not recent_alerts.add_if_absent(seen_key, True):
             duplicates += 1
             metrics.ALERTS_DROPPED.labels("duplicate").inc()
             continue
@@ -159,7 +167,15 @@ async def receive_alertmanager(request: Request) -> dict[str, Any]:
         if await queue.enqueue(alert):
             accepted += 1
         else:
+            # Forget it, so Alertmanager's retry is not suppressed as a duplicate.
+            recent_alerts.discard(seen_key)
             dropped += 1
+    if dropped:
+        # A 2xx tells Alertmanager the batch was delivered, so a queue-full drop
+        # used to be silent and permanent. 503 makes it retry the batch; the
+        # alerts we did accept are suppressed on the retry by the dedup window.
+        response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+        response.headers["Retry-After"] = "10"
     log.info(
         "webhook_received",
         accepted=accepted,

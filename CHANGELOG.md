@@ -4,6 +4,30 @@ All notable changes to alert-explainer are documented in this file. Format follo
 
 ## [Unreleased]
 
+### Security
+- Slack messages now escape `&`, `<` and `>` in alert labels, annotations and the model's
+  reply. Anyone who could emit an alert could previously page a whole channel with
+  `<!channel>` or render a disguised `<https://evil|Runbook>` link.
+- The Opsgenie close request percent-encodes the alias. It is the webhook's `fingerprint`, so
+  a crafted value containing `/`, `?` or `..` could re-route the call to another Opsgenie
+  endpoint under the service's API key.
+- `generatorURL` is only used as a Teams action or PagerDuty link when it is an absolute
+  http(s) URL.
+- The system prompt now marks the alert payload as untrusted data. Instructions inside
+  labels or annotations are not followed, and no mentions or links are invented.
+
+### Fixed
+- A queue-full alert was recorded in the dedup window and answered with 202, so it was lost
+  for good: Alertmanager doesn't retry a 2xx, and a retry would have been dropped as a
+  duplicate anyway. Dropped alerts are now taken out of the window, and the response is 503
+  with `Retry-After`. Alerts already accepted from that batch are deduplicated on the retry.
+- A non-ASCII byte in `Authorization` or the signature header made `hmac.compare_digest`
+  raise, which returned 500 instead of 401.
+- One Anthropic client is shared per process instead of creating, and never closing, a new
+  client and connection pool for every alert.
+- A model reply with a string where an array belongs no longer becomes one triage step per
+  character.
+
 ## [0.2.0] — 2026-11
 
 ### Security
