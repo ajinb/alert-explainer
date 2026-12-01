@@ -19,7 +19,7 @@ classifiers = [
 dependencies = [
   # Not on PyPI, so a direct URL. This makes alert-explainer itself
   # unpublishable to PyPI, which is fine — it is a service, not a library.
-  "cloudandsre @ git+https://github.com/ajinb/cloudandsre-python.git@v0.2.0",
+  "cloudandsre @ git+https://github.com/ajinb/cloudandsre-python.git@v0.2.1",
   "anthropic>=2.4,<3",
   "fastapi>=0.115.0",
   "uvicorn[standard]>=0.32.0",

@@ -24,6 +24,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote, urlsplit
 
 import httpx
 import structlog
@@ -43,6 +44,30 @@ class DeliveryError(RuntimeError):
         super().__init__(message)
         self.retryable = retryable
         self.retry_after = retry_after
+
+
+def _slack_escape(text: str) -> str:
+    """Escape Slack mrkdwn control characters in untrusted text.
+
+    Labels, annotations and the model's reply (which can echo them) are
+    written by whoever can emit an alert. Unescaped, `<!channel>` pages the
+    whole channel and `<https://evil|Runbook>` renders a disguised link.
+    https://api.slack.com/reference/surfaces/formatting#escaping
+    """
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def _safe_link(url: str) -> str | None:
+    """Return ``url`` if it is an absolute http(s) URL, else None.
+
+    ``generatorURL`` comes from the webhook body; anything else (javascript:,
+    data:, relative junk) must not become a clickable link in a pager tool.
+    """
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return None
+    return url if parts.scheme in ("http", "https") and parts.netloc else None
 
 
 def _headline(enriched: EnrichedAlert) -> str:
@@ -71,22 +96,23 @@ def _details(enriched: EnrichedAlert) -> dict[str, Any]:
 def _format_for_slack(enriched: EnrichedAlert) -> dict:
     a = enriched.alert
     e = enriched.enrichment
-    sev = a.severity.upper()
-    header = f":rotating_light: *{sev}* — {a.alertname}"
+    esc = _slack_escape
+    sev = esc(a.severity.upper())
+    header = f":rotating_light: *{sev}* — {esc(a.alertname)}"
 
     if e is None:
         body = (
-            f"_AI enrichment unavailable: {enriched.enrichment_error or 'unknown'}_\n"
-            f"```{json.dumps(a.labels, indent=2)}```"
+            f"_AI enrichment unavailable: {esc(enriched.enrichment_error or 'unknown')}_\n"
+            f"```{esc(json.dumps(a.labels, indent=2))}```"
         )
     else:
-        causes = "\n".join(f"• {c}" for c in e.likely_causes) or "_(none)_"
-        steps = "\n".join(f"{i + 1}. {s}" for i, s in enumerate(e.triage_checklist))
+        causes = "\n".join(f"• {esc(c)}" for c in e.likely_causes) or "_(none)_"
+        steps = "\n".join(f"{i + 1}. {esc(s)}" for i, s in enumerate(e.triage_checklist))
         body = (
-            f"*Summary*\n{e.summary}\n\n"
+            f"*Summary*\n{esc(e.summary)}\n\n"
             f"*Likely causes*\n{causes}\n\n"
             f"*Triage*\n{steps}\n\n"
-            f"*False-positive check*\n{e.false_positive_check}\n\n"
+            f"*False-positive check*\n{esc(e.false_positive_check)}\n\n"
             f"_Confidence: {e.confidence} · {e.latency_ms} ms · ${e.cost_usd:.4f} · "
             f"{'cache hit' if e.cache_hit else 'cache miss'}_"
         )
@@ -141,12 +167,13 @@ def _format_for_teams(enriched: EnrichedAlert) -> dict:
         "version": "1.4",
         "body": body,
     }
-    if enriched.alert.generatorURL:
+    link = _safe_link(enriched.alert.generatorURL)
+    if link:
         card["actions"] = [
             {
                 "type": "Action.OpenUrl",
                 "title": "Open in Prometheus",
-                "url": enriched.alert.generatorURL,
+                "url": link,
             }
         ]
     return {
@@ -226,8 +253,9 @@ class PagerDutySink(Sink):
                 "component": a.labels.get("service") or a.labels.get("job"),
                 "custom_details": _details(enriched),
             }
-            if a.generatorURL:
-                event["links"] = [{"href": a.generatorURL, "text": "Prometheus"}]
+            link = _safe_link(a.generatorURL)
+            if link:
+                event["links"] = [{"href": link, "text": "Prometheus"}]
         self._check(await client.post(self.url, json=event))
 
 
@@ -240,8 +268,11 @@ class OpsgenieSink(Sink):
         a = enriched.alert
         headers = {"Authorization": f"GenieKey {self.api_key}"}
         if a.status == "resolved":
+            # The alias is the webhook's `fingerprint`, i.e. caller-supplied:
+            # percent-encode it so `/`, `?` or `..` cannot re-route the request
+            # to another Opsgenie endpoint under our API key.
             r = await client.post(
-                f"{self.url}/{a.dedup_key}/close",
+                f"{self.url}/{quote(a.dedup_key[:512], safe='')}/close",
                 params={"identifierType": "alias"},
                 headers=headers,
                 json={"source": "alert-explainer"},
@@ -253,7 +284,7 @@ class OpsgenieSink(Sink):
         e = enriched.enrichment
         body = {
             "message": _headline(enriched)[:130],
-            "alias": a.dedup_key,
+            "alias": a.dedup_key[:512],
             "description": (e.summary if e else enriched.enrichment_error or "")[:15000],
             "priority": _OG_PRIORITY.get(a.severity, "P3"),
             "source": "alert-explainer",

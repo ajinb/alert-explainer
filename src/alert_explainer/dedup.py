@@ -50,6 +50,10 @@ class TTLCache(Generic[V]):
         while len(self._data) > self._maxsize:
             self._data.popitem(last=False)
 
+    def discard(self, key: str) -> None:
+        """Remove ``key`` if present."""
+        self._data.pop(key, None)
+
     def add_if_absent(self, key: str, value: V) -> bool:
         """Insert and return True, or return False if a live entry already exists."""
         if self.get(key) is not None:
