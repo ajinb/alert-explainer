@@ -1,8 +1,8 @@
 """`python -m alert_explainer` and `alert-explainer` entry point.
 
-    alert-explainer                 # run the service (same as `serve`)
-    alert-explainer serve
-    alert-explainer replay FILE     # re-deliver a dead-letter file; see replay.py
+alert-explainer                 # run the service (same as `serve`)
+alert-explainer serve
+alert-explainer replay FILE     # re-deliver a dead-letter file; see replay.py
 """
 
 from __future__ import annotations
@@ -53,8 +53,9 @@ def main(argv: list[str] | None = None) -> int:
     rp.add_argument("file", help="dead-letter file (DEAD_LETTER_PATH)")
     rp.add_argument("--sink", help="deliver every record to this sink instead of its original one")
     rp.add_argument("--out", help="where to write records that still fail (default FILE.remaining)")
-    rp.add_argument("--in-place", action="store_true",
-                    help="consume FILE: leftovers are appended back to it")
+    rp.add_argument(
+        "--in-place", action="store_true", help="consume FILE: leftovers are appended back to it"
+    )
     rp.add_argument("--dry-run", action="store_true", help="count records per sink; send nothing")
     args = parser.parse_args(argv)
 

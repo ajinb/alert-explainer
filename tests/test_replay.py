@@ -23,8 +23,10 @@ CFG = Settings(
 
 
 def _enriched(name: str) -> EnrichedAlert:
-    return EnrichedAlert(alert=Alert(labels={"alertname": name, "severity": "critical"}),
-                         enrichment_error="llm_circuit_open")
+    return EnrichedAlert(
+        alert=Alert(labels={"alertname": name, "severity": "critical"}),
+        enrichment_error="llm_circuit_open",
+    )
 
 
 def _dead_file(tmp_path, *records):
@@ -96,8 +98,10 @@ async def test_in_place_consumes_the_file_and_keeps_new_appends(tmp_path, monkey
     monkeypatch.setattr(replay_mod, "deliver_with_retry", deliver_and_simulate_service)
     client, _ = _client(lambda req: 503 if req.url.host == "example.internal" else 200)
     summary = await replay(path, in_place=True, cfg=CFG, client=client)
-    names = [json.loads(line)["enriched"]["alert"]["labels"]["alertname"]
-             for line in path.read_text().splitlines()]
+    names = [
+        json.loads(line)["enriched"]["alert"]["labels"]["alertname"]
+        for line in path.read_text().splitlines()
+    ]
     assert sorted(names) == ["B", "NEW"]  # failed B kept, concurrent NEW not lost
     assert summary.remaining_path == path
     assert not (tmp_path / "dead.jsonl.replaying").exists()
