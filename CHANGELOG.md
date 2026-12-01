@@ -27,6 +27,9 @@ All notable changes to alert-explainer are documented in this file. Format follo
   client and connection pool for every alert.
 - A model reply with a string where an array belongs no longer becomes one triage step per
   character.
+- `cloudandsre` is pinned to v0.2.1. Its half-open circuit breaker let every queued alert
+  through at once after a Claude outage instead of one trial call, and
+  `cost_for_message` raised on a response without `usage`.
 
 ## [0.2.0] — 2026-11
 
